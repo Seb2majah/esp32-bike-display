@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Bike Navigation Display</title>
+<style>
+:root {
+  color-scheme: dark;
+  --background: #101310;
+  --panel: #171c17;
+  --line: #30392e;
+  --ink: #f1f4e9;
+  --muted: #a8b4a3;
+  --accent: #d5fa86;
+  --mono: ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: radial-gradient(ellipse at 28% 0%, #20291c 0%, transparent 55%), var(--background);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, sans-serif;
+}
+button { font: inherit; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.shell { max-width: 1400px; padding: 34px 42px 38px; margin: auto; }
+.masthead {
+  display: flex; justify-content: space-between; align-items: center; gap: 24px;
+  padding-bottom: 18px; border-bottom: 1px solid var(--line);
+}
+.brand, .status, .eyeline, .stage-label, .screen-label, .count, .flow-step small {
+  font: 700 11px/1.25 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+}
+.brand, .status { display: flex; align-items: center; gap: 10px; }
+.brand-icon {
+  display: grid; place-items: center; width: 29px; height: 29px;
+  background: var(--accent); color: #182012; border-radius: 7px; font-size: 17px;
+}
+.status { color: var(--accent); }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 12px #d5fa8670; }
+.intro { padding: 28px 0 25px; }
+h1 { font-size: clamp(34px, 5vw, 66px); letter-spacing: -.065em; line-height: 1; margin: 0 0 12px; font-weight: 760; }
+.intro p, .route-head p { color: var(--muted); margin: 0; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr); gap: 18px; }
+.stage, .route, .flow { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.stage {
+  position: relative; display: grid; place-items: center; isolation: isolate;
+  min-height: 488px; margin: 0; background-color: #1a2119;
+  background-image: radial-gradient(ellipse at 50% 46%, #879b5b37, transparent 62%), radial-gradient(#a7b79835 1px, transparent 1px);
+  background-size: auto, 20px 20px;
+}
+.stage-label { position: absolute; inset: 20px auto auto 20px; z-index: 2; color: #c8d1bf; }
+.bar {
+  position: absolute; top: 60%; left: -12%; right: -12%; height: 43px; z-index: -2;
+  border: 1px solid #181c17; border-radius: 22px; transform: rotate(-7deg);
+  background: linear-gradient(#4a5349, #262d27 25%, #141914 56%, #080c08 85%, #282e26);
+  box-shadow: 2px 16px 23px #050805b0;
+}
+.grip {
+  position: absolute; top: -6px; height: 54px; width: 28%; border-radius: 10px;
+  border: 2px solid #131913;
+  background: repeating-linear-gradient(82deg, #333a32 0 2px, transparent 2px 8px), linear-gradient(#343c33, #131713 60%, #20291f);
+}
+.grip.left { left: 0; } .grip.right { right: 0; }
+.clamp {
+  position: absolute; width: 94px; height: 44%; top: 51%; left: 50%; z-index: -1;
+  transform: translateX(-50%) rotate(-7deg); border-radius: 14px 14px 38px 38px;
+  background: linear-gradient(90deg, #171c17, #3a4439 13%, #242c23 50%, #161b16 90%);
+  border: 2px solid #181c17; box-shadow: 7px 12px 16px #121812b8;
+}
+.clamp::after {
+  content: "−"; position: absolute; bottom: 13px; left: calc(50% - 10px);
+  display: grid; place-items: center; width: 20px; height: 20px;
+  border-radius: 50%; background: #151915; border: 2px solid #454e43; color: #748171;
+  font: 16px/1 var(--mono);
+}
+.device {
+  width: min(78%, 392px); padding: 14px 17px 12px; position: relative; margin-top: -12px;
+  border-radius: 32px; border: 2px solid #444c42;
+  background: linear-gradient(145deg, #3d463c, #222922 21%, #131714 80%);
+  box-shadow: 0 0 0 2px #151a14, 0 8px 0 2px #0d100d, 9px 20px 30px #090c09bf, inset 0 1px 1px #78857370;
+}
+.screen {
+  min-height: 260px; display: flex; flex-direction: column; padding: 14px 17px;
+  border-radius: 20px; border: 2px solid #090d07;
+  background: radial-gradient(ellipse at 50% 52%, #293520, #111a10 78%);
+  box-shadow: inset 0 0 0 1px #a3d16a2e;
+  color: #e6ffba;
+}
+.screen-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #a5b89035; padding-bottom: 10px; gap: 10px; }
+#clock { font: 700 clamp(21px, 3.4vw, 30px)/1 var(--mono); letter-spacing: -.055em; white-space: nowrap; }
+#clock span { font-size: .5em; letter-spacing: 0; color: #bdd59c; }
+.screen-label { color: #bdd59c; text-align: right; }
+.guidance { flex: 1; display: grid; justify-items: center; align-content: center; padding: 13px 0 4px; }
+#arrow { position: relative; width: 100px; height: 95px; margin-bottom: 6px; color: var(--accent); }
+#arrow::before {
+  content: ""; position: absolute; inset: 5px 8px; background: currentColor;
+  clip-path: polygon(8% 100%,8% 52%,12% 37%,23% 28%,37% 26%,58% 26%,58% 7%,99% 39%,58% 71%,58% 52%,37% 52%,33% 55%,33% 100%);
+}
+#arrow[data-turn="left"] { transform: scaleX(-1); }
+#arrow[data-turn="straight"]::before { clip-path: polygon(50% 0,94% 45%,64% 45%,64% 100%,36% 100%,36% 45%,6% 45%); }
+#arrow[data-turn="arrived"]::before { clip-path: polygon(8% 52%,22% 38%,40% 56%,81% 15%,96% 30%,40% 86%); }
+#instruction { margin: 0; font-size: clamp(23px, 3.5vw, 36px); letter-spacing: -.045em; line-height: 1.1; text-align: center; }
+#screen-detail { margin: 5px 0 0; color: #c6d8ae; text-align: center; font-size: 13px; }
+.device-mark { display: flex; justify-content: center; align-items: center; gap: 7px; margin-top: 10px; color: #a8b4a3; font: 700 9px/1 var(--mono); letter-spacing: .23em; }
+.device-mark::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.route { padding: 21px; background: var(--panel); }
+.eyeline, .count { color: var(--accent); }
+.route h2 { margin: 6px 0 4px; font-size: 26px; line-height: 1.12; letter-spacing: -.045em; }
+.route-head p { font-size: 13px; }
+.route-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; list-style: none; padding: 0; margin: 17px 0; }
+.route-list button {
+  display: grid; grid-template-columns: 20px 1fr; width: 100%; min-width: 0;
+  align-items: center; text-align: left; gap: 5px; padding: 7px 8px;
+  border: 1px solid var(--line); border-radius: 8px; background: #1d241d; color: var(--ink);
+  cursor: pointer; font-size: 11px; line-height: 1.25; min-height: 39px;
+}
+.route-list button:hover, .secondary:not(:disabled):hover { background: #2e3a2c; }
+.route-list button[aria-current="step"] { color: var(--accent); background: #2e3c23; border-color: #839e53; }
+.route-list .cue-icon { font: 700 16px/1 var(--mono); text-align: center; }
+.route-list .number { color: var(--muted); font: 10px/1 var(--mono); margin-right: 4px; }
+.progress-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.progress-label span:first-child { color: var(--muted); font-size: 12px; }
+progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 10px; overflow: hidden; background: #303a2d; color: var(--accent); }
+progress::-webkit-progress-bar { background: #303a2d; }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 14px; }
+.controls button { padding: 8px 6px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 690; }
+.primary { color: #1b2313; background: var(--accent); border: 1px solid var(--accent); }
+.primary:hover { background: #e8ffbd; }
+.secondary { color: var(--ink); border: 1px solid var(--line); background: #212921; }
+.secondary:disabled { opacity: .45; cursor: default; }
+.flow {
+  display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 16px; background: var(--panel);
+}
+.flow-step { padding: 14px 19px; }
+.flow-step + .flow-step { border-left: 1px solid var(--line); }
+.flow-step small { color: var(--accent); display: block; margin-bottom: 3px; }
+.flow-step p { font-size: 13px; margin: 0; color: var(--muted); }
+@media (max-width: 900px) {
+  .shell { padding-inline: 22px; }
+  .workspace { grid-template-columns: minmax(0, 1.3fr) minmax(285px, 1fr); }
+}
+@media (max-width: 690px) {
+  .shell { padding: 20px 14px; }
+  .workspace { grid-template-columns: 1fr; }
+  .stage { min-height: 390px; }
+  .route { padding: 16px; }
+  .flow-step { padding: 10px 7px; }
+  .flow-step small { letter-spacing: .03em; }
+  .flow-step p { font-size: 11px; }
+}
+</style>
+</head>
+<body>
+<main class="shell">
+  <header class="masthead">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">↱</span> ESP32 Bike Navigation</div>
+    <div class="status">Browser simulation</div>
+  </header>
+  <div class="intro">
+    <h1>Bike Navigation Display</h1>
+    <p>A handlebar-mounted screen that shows the time and the next turn.</p>
+  </div>
+  <div class="workspace">
+    <figure class="stage" aria-label="Concept view of the display case mounted on bike handlebars">
+      <figcaption class="stage-label">Handlebar concept</figcaption>
+      <div class="bar" aria-hidden="true"><div class="grip left"></div><div class="grip right"></div></div>
+      <div class="clamp" aria-hidden="true"></div>
+      <div class="device">
+        <div class="screen">
+          <div class="screen-top"><time id="clock" aria-label="PC local time">--:--</time><span class="screen-label" id="screen-label">Next direction</span></div>
+          <div class="guidance" aria-live="polite" aria-atomic="true">
+            <span id="arrow" data-turn="right" aria-hidden="true"></span>
+            <h2 id="instruction">Turn right</h2>
+            <p id="screen-detail">At the park gate</p>
+          </div>
+        </div>
+        <div class="device-mark">ESP32</div>
+      </div>
+    </figure>
+    <section class="route" aria-labelledby="route-title">
+      <div class="route-head">
+        <div class="eyeline">Simulated phone input</div>
+        <h2 id="route-title">Park loop</h2>
+        <p>Play the sample route or select any cue to send it to the display.</p>
+      </div>
+      <ol class="route-list" id="route-list" aria-label="Sample directions"></ol>
+      <div class="progress-label"><span>Route progress</span><span class="count" id="count">Cue 1 / 10</span></div>
+      <progress id="progress" aria-label="Route progress" value="1" max="10"></progress>
+      <div class="controls">
+        <button class="primary" id="play" type="button">▶ Play route</button>
+        <button class="secondary" id="reset" type="button">Reset</button>
+        <button class="secondary" id="previous" type="button">← Previous</button>
+        <button class="secondary" id="next" type="button">Next →</button>
+      </div>
+    </section>
+  </div>
+  <section class="flow" aria-label="How the planned device works">
+    <div class="flow-step"><small>Phone</small><p>Provides the next direction.</p></div>
+    <div class="flow-step"><small>ESP32</small><p>Receives the cue and updates the screen.</p></div>
+    <div class="flow-step"><small>Handlebar display</small><p>Shows the arrow, instruction, and time.</p></div>
+  </section>
+  <noscript><p>Enable JavaScript in your browser to run the demo.</p></noscript>
+</main>
+<script>
+'use strict';
+
+const directions = {
+  left: { icon: '↰', text: 'Turn left' },
+  right: { icon: '↱', text: 'Turn right' },
+  straight: { icon: '↑', text: 'Go straight' },
+  arrived: { text: 'Route complete' }
+};
+
+const route = [
+  { turn: 'right', landmark: 'Park gate', detail: 'At the park gate' },
+  { turn: 'straight', landmark: 'Bike path', detail: 'Continue on the bike path' },
+  { turn: 'left', landmark: 'Pond', detail: 'At the pond' },
+  { turn: 'right', landmark: 'Picnic area', detail: 'At the picnic area' },
+  { turn: 'left', landmark: 'Path junction', detail: 'At the path junction' },
+  { turn: 'straight', landmark: 'Bridge', detail: 'Continue across the bridge' },
+  { turn: 'right', landmark: 'Playground', detail: 'At the playground' },
+  { turn: 'straight', landmark: 'Main path', detail: 'Stay on the main path' },
+  { turn: 'left', landmark: 'Pavilion', detail: 'At the pavilion' },
+  { turn: 'right', landmark: 'Trail exit', detail: 'At the trail exit' }
+];
+
+const clock = document.getElementById('clock');
+const clockPeriod = document.createElement('span');
+const clockDigits = document.createTextNode('');
+clock.replaceChildren(clockDigits, clockPeriod);
+
+function updateClock() {
+  const now = new Date();
+  const hours = now.getHours();
+  clockDigits.textContent = (hours % 12 || 12) + ':' + String(now.getMinutes()).padStart(2, '0');
+  clockPeriod.textContent = hours < 12 ? ' AM' : ' PM';
+  clock.dateTime = String(hours).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+}
+
+updateClock();
+setInterval(updateClock, 1000);
+
+const list = document.getElementById('route-list');
+const arrow = document.getElementById('arrow');
+const instruction = document.getElementById('instruction');
+const detail = document.getElementById('screen-detail');
+const screenLabel = document.getElementById('screen-label');
+const count = document.getElementById('count');
+const progress = document.getElementById('progress');
+const play = document.getElementById('play');
+const previous = document.getElementById('previous');
+const next = document.getElementById('next');
+
+let index = 0;
+let playback = null;
+
+const cueButtons = route.map((cue, position) => {
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  const icon = document.createElement('span');
+  icon.className = 'cue-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = directions[cue.turn].icon;
+  const label = document.createElement('span');
+  const number = document.createElement('span');
+  number.className = 'number';
+  number.textContent = String(position + 1).padStart(2, '0');
+  label.append(number, document.createTextNode(cue.landmark));
+  button.append(icon, label);
+  button.setAttribute('aria-label', 'Cue ' + (position + 1) + ', ' + directions[cue.turn].text + ', ' + cue.landmark);
+  button.addEventListener('click', () => showCue(position));
+  item.append(button);
+  list.append(item);
+  return button;
+});
+
+function render() {
+  const cue = route[index];
+  const turn = cue ? cue.turn : 'arrived';
+  arrow.dataset.turn = turn;
+  instruction.textContent = directions[turn].text;
+  detail.textContent = cue ? cue.detail : 'You reached the trail exit';
+  screenLabel.textContent = cue ? 'Next direction' : 'Arrival';
+  count.textContent = cue ? 'Cue ' + (index + 1) + ' / ' + route.length : 'Complete';
+  progress.value = Math.min(index + 1, route.length);
+
+  cueButtons.forEach((button, position) => {
+    if (position === index) {
+      button.setAttribute('aria-current', 'step');
+    } else {
+      button.removeAttribute('aria-current');
+    }
+  });
+
+  previous.disabled = index === 0;
+  next.disabled = !cue;
+  next.textContent = index === route.length - 1 ? 'Finish →' : 'Next →';
+  if (playback !== null) {
+    play.textContent = 'Ⅱ Pause route';
+  } else {
+    play.textContent = cue ? '▶ Play route' : '↻ Replay route';
+  }
+}
+
+function stopPlayback() {
+  clearInterval(playback);
+  playback = null;
+}
+
+function showCue(position) {
+  stopPlayback();
+  index = position;
+  render();
+}
+
+play.addEventListener('click', () => {
+  if (playback !== null) {
+    stopPlayback();
+  } else {
+    if (index === route.length) index = 0;
+    playback = setInterval(() => {
+      index += 1;
+      if (index === route.length) stopPlayback();
+      render();
+    }, 2600);
+  }
+  render();
+});
+
+previous.addEventListener('click', () => showCue(index - 1));
+next.addEventListener('click', () => showCue(index + 1));
+document.getElementById('reset').addEventListener('click', () => showCue(0));
+render();
+</script>
+</body>
+</html>
